@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tınla</title>
+<meta name="claude:search" content="Tınla, kendi müzik ve video dosyalarını çalan bir medya çalardır. Retro masaüstü çalar görünümü, video sitesi tarzı bir liste ve adlandırılabilen çalma listeleri vardır.">
+<style>
+:root{--bg:#f4f4f6;--ink:#141418;--soft:#666873;--row:#fff;--hi:#d6202a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f0f12;--ink:#f2f2f4;--soft:#a2a4ae;--row:#1d1d23;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f0f12;--ink:#f2f2f4;--soft:#a2a4ae;--row:#1d1d23;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:.75rem}
+.kasa{background:linear-gradient(#565a72,#2c2e40);border:2px solid;border-color:#8b90ad #15161f #15161f #8b90ad;border-radius:6px;padding:.5rem;color:#fff}
+h1{margin:0 0 .4rem;font:700 1rem "Courier New",monospace;color:#f5d76e}
+video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.ekran{background:#000;color:#3dff6e;font-family:"Courier New",monospace;padding:.5rem;margin:.4rem 0;border:2px solid;border-color:#15161f #8b90ad #8b90ad #15161f}
+#sure{font-size:1.8rem;font-weight:700}
+#ad{overflow-wrap:anywhere}
+input[type=range]{width:100%;accent-color:#f5b82e}
+.tus{display:flex;gap:4px;margin-top:4px}
+.tus button{flex:1;background:#c3c6d4;color:#14151d;border:2px solid;border-color:#fff #555a70 #555a70 #fff;border-radius:3px;padding:.65rem .2rem}
+.tus button[aria-pressed=true]{background:#3dff6e;border-color:#555a70 #fff #fff #555a70}
+button,label,input[type=text]{font:inherit;cursor:pointer}
+.cipler{display:flex;gap:.4rem;overflow-x:auto;padding:.75rem 0}
+.cipler button,#sil,#yeni button{white-space:nowrap;border:0;border-radius:99px;padding:.45rem .9rem;background:var(--row);color:var(--ink)}
+.cipler button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#yeni{display:flex;gap:.4rem}
+#yeni input{flex:1;min-width:0;border:1px solid var(--soft);border-radius:99px;padding:.45rem .9rem;background:var(--row);color:var(--ink)}
+.ekle{display:block;text-align:center;background:var(--hi);color:#fff;border-radius:99px;padding:.75rem;margin:.75rem 0;font-weight:700}
+#sec{position:absolute;opacity:0;width:1px;height:1px}
+.ekle:focus-within,button:focus-visible{outline:3px solid #f5b82e}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:.5rem;margin-bottom:.5rem}
+li button{border:0;background:none;color:var(--ink)}
+.parca{flex:1;display:flex;gap:.7rem;align-items:center;text-align:left;padding:0;min-width:0;overflow-wrap:anywhere}
+.kapak{flex:none;width:6rem;height:3.4rem;border-radius:8px;background:#2c2e40;color:#3dff6e;display:grid;place-items:center;font-size:1.4rem}
+.on .kapak{background:var(--hi);color:#fff}
+.on b{color:var(--hi)}
+p{color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+<div class="kasa">
+<h1>Tınla</h1>
+<video id="v" playsinline></video>
+<div class="ekran"><div id="sure">0:00</div><div id="ad">Bir parça seç</div></div>
+<input type="range" id="bar" value="0" max="100" step="0.1" aria-label="Oynatma konumu">
+<div class="tus"><button id="geri">Önceki</button><button id="oynat">Oynat</button><button id="ileri">Sonraki</button></div>
+<div class="tus"><button id="kar" aria-pressed="false">Karıştır</button><button id="tek" aria-pressed="false">Tekrarla</button><button id="tam">Tam ekran</button></div>
+</div>
+<div class="cipler" id="cipler"></div>
+<form id="yeni"><input type="text" id="yad" placeholder="Yeni liste adı" maxlength="30"><button>Liste oluştur</button></form>
+<label class="ekle">Bu listeye dosya ekle<input type="file" id="sec" accept="audio/*,video/*" multiple></label>
+<p id="not"></p>
+<ul id="ul"></ul>
+<button id="sil">Bu listeyi sil</button>
+</main>
+<script>
+const $=id=>document.getElementById(id),v=$('v');
+let listeler=['Favorilerim'],secili='Favorilerim',parcalar=[],sira=[],simdi=null,karisik=false,db=null,url=null;
+try{const k=JSON.parse(localStorage.getItem('listeler'));if(k&&k.length){listeler=k;secili=k[0]}}catch(e){}
+const sakla=()=>{try{localStorage.setItem('listeler',JSON.stringify(listeler))}catch(e){}};
+const uyar=()=>$('not').textContent='Bu cihaz dosyayı saklayamadı. Sayfayı kapatınca silinebilir.';
+function yaz(is){if(!db)return uyar();try{const t=db.transaction('p','readwrite');is(t.objectStore('p'));t.onabort=uyar}catch(e){uyar()}}
+function ciz(){
+  $('cipler').replaceChildren(...listeler.map(ad=>{const b=document.createElement('button');b.textContent=ad;b.setAttribute('aria-pressed',ad===secili);b.onclick=()=>{secili=ad;ciz()};return b}));
+  const s=parcalar.filter(p=>p.liste===secili);
+  $('ul').replaceChildren(...s.map(p=>{
+    const li=document.createElement('li'),b=document.createElement('button'),x=document.createElement('button'),k=document.createElement('span'),a=document.createElement('b');
+    if(p===simdi)li.className='on';
+    k.className='kapak';k.textContent=p.dosya.type.startsWith('video')?'▶':'♫';a.textContent=p.ad;
+    b.className='parca';b.append(k,a);b.onclick=()=>{sira=s;cal(p)};
+    x.textContent='✕';x.setAttribute('aria-label',p.ad+' parçasını kaldır');
+    x.onclick=()=>{parcalar=parcalar.filter(q=>q!==p);sira=sira.filter(q=>q!==p);yaz(o=>o.delete(p.id));ciz()};
+    li.append(b,x);return li}));
+  $('not').textContent=s.length?'':'Bu liste boş. Kırmızı düğmeyle telefonundan şarkı veya video ekle.';
+  $('sil').hidden=listeler.length<2;$('sil').textContent='Bu listeyi sil';
+}
+function cal(p){
+  if(!p)return;
+  simdi=p;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(p.dosya);
+  v.src=url;$('ad').textContent=p.ad;ciz();v.play().catch(()=>{});
+}
+function atla(y){
+  if(!sira.length)sira=parcalar.filter(p=>p.liste===secili);
+  const n=sira.length;if(!n)return;
+  const i=sira.indexOf(simdi);
+  let j=i<0?0:(i+y+n)%n;
+  if(karisik&&n>1)do j=Math.floor(Math.random()*n);while(j===i);
+  cal(sira[j]);
+}
+$('yeni').onsubmit=e=>{e.preventDefault();const a=$('yad').value.trim();if(!a)return;if(!listeler.includes(a)){listeler.push(a);sakla()}secili=a;$('yad').value='';ciz()};
+$('sec').onchange=e=>{
+  for(const f of e.target.files){
+    const p={id:Date.now()+Math.random(),ad:f.name.replace(/\.[^.]+$/,''),liste:secili,dosya:f};
+    parcalar.push(p);
+  }
+  const yeni=parcalar.slice(parcalar.length-e.target.files.length);
+  e.target.value='';ciz();yeni.forEach(p=>yaz(o=>o.put(p)));
+};
+$('sil').onclick=e=>{
+  if(e.target.textContent!=='Silmek için tekrar dokun')return e.target.textContent='Silmek için tekrar dokun';
+  parcalar.filter(p=>p.liste===secili).forEach(p=>yaz(o=>o.delete(p.id)));
+  parcalar=parcalar.filter(p=>p.liste!==secili);sira=[];
+  listeler=listeler.filter(a=>a!==secili);secili=listeler[0];sakla();ciz();
+};
+$('oynat').onclick=()=>{if(!simdi)return atla(1);v.paused?v.play().catch(()=>{}):v.pause()};
+$('ileri').onclick=()=>atla(1);$('geri').onclick=()=>atla(-1);
+$('kar').onclick=e=>{karisik=!karisik;e.target.setAttribute('aria-pressed',karisik)};
+$('tek').onclick=e=>{v.loop=!v.loop;e.target.setAttribute('aria-pressed',v.loop)};
+$('tam').onclick=()=>{if(v.requestFullscreen)v.requestFullscreen().catch(()=>{});else if(v.webkitEnterFullscreen)v.webkitEnterFullscreen()};
+v.onplay=()=>$('oynat').textContent='Duraklat';
+v.onpause=()=>$('oynat').textContent='Oynat';
+v.onended=()=>atla(1);
+v.onerror=()=>{if(simdi)$('ad').textContent='Bu dosya açılamadı. MP3 veya MP4 dene.'};
+v.ontimeupdate=()=>{const s=v.currentTime;$('sure').textContent=Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');$('bar').value=v.duration?s/v.duration*100:0};
+$('bar').oninput=e=>{if(v.duration)v.currentTime=e.target.value/100*v.duration};
+ciz();
+try{
+  const r=indexedDB.open('tinla',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('p',{keyPath:'id'});
+  r.onsuccess=()=>{db=r.result;const g=db.transaction('p').objectStore('p').getAll();g.onsuccess=()=>{parcalar=g.result.concat(parcalar);ciz()}};
+}catch(e){}
+</script>
+<style>
+.ayar{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}
+.ayar>*,.panel>*{flex:1 1 8rem;min-width:0;font:inherit;padding:.5rem;border-radius:8px;border:1px solid var(--soft);background:var(--row);color:var(--ink)}
+li{flex-wrap:wrap}.panel{display:flex;flex-wrap:wrap;gap:.4rem;width:100%}
+li[hidden],#mini[hidden]{display:none}
+.kasa.neon{background:#1b0638;border-color:#ff3df0}.kasa.sade{background:#111;border-color:#333}
+#mini{position:fixed;left:0;right:0;bottom:0;display:flex;gap:.5rem;align-items:center;padding:.6rem .75rem calc(.6rem + env(safe-area-inset-bottom,0px));background:#2c2e40;color:#fff}
+#mini span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#mini button{border:0;border-radius:99px;padding:.5rem .9rem}
+main{padding-bottom:4.5rem}
+</style>
+<div id="mini" hidden><span></span><button>Oynat</button><button>Sonraki</button></div>
+<script>
+const el=(t,o)=>Object.assign(document.createElement(t),o);
+const sec=(ad,d,f)=>{const s=el('select',{onchange:()=>f(s.value)});s.setAttribute('aria-label',ad);d.forEach(([val,t])=>s.add(new Option(t,val)));return s};
+const oku=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const koy=(k,x)=>{try{localStorage.setItem(k,JSON.stringify(x))}catch(e){}};
+let konum=oku('konum',{}),duzen='n',fav=false,ara='',acik=null,tekrar='liste',uyku;
+const no=p=>p.n??p.id,kaydet=p=>yaz(o=>o.put(p));
+
+// ayarlar
+const oyn=el('div',{className:'ayar'}),kut=el('div',{className:'ayar'});
+const atlaSn=(t,s)=>el('button',{textContent:t,onclick:()=>{v.currentTime=Math.max(0,v.currentTime+s)}});
+const tema=t=>{document.querySelector('.kasa').className='kasa '+t;koy('tema',t)};
+const temaSec=sec('Tema',[['','Tema: klasik'],['neon','Tema: neon'],['sade','Tema: sade']],tema);
+
+oyn.append(atlaSn('10 sn geri',-10),atlaSn('10 sn ileri',10),
+ sec('Hız',[1,.5,.75,1.25,1.5,2].map(h=>[h,'Hız '+h+'x']),h=>{v.defaultPlaybackRate=v.playbackRate=+h}),
+ sec('Uyku zamanlayıcısı',[[0,'Uyku: kapalı'],[15,'15 dk sonra dur'],[30,'30 dk sonra dur'],[60,'60 dk sonra dur']],d=>{clearTimeout(uyku);if(+d)uyku=setTimeout(()=>v.pause(),d*60000)}),temaSec);
+document.querySelector('.kasa').after(oyn);
+const favB=el('button',{textContent:'Sadece favoriler',onclick:()=>{fav=!fav;favB.textContent=fav?'Tümünü göster':'Sadece favoriler';ciz()}});
+kut.append(el('input',{placeholder:'Listede ara',type:'search',oninput:e=>{ara=e.target.value.toLocaleLowerCase('tr');ciz()}}),
+ sec('Sıralama',[['n','Kendi sıram'],['ad','Ada göre'],['yeni','Yeni eklenen'],['son','Son çalınan'],['say','En çok çalınan']],d=>{duzen=d;ciz()}),favB);
+$('not').before(kut);
+$('yeni').after(el('div',{className:'ayar'}));
+$('yeni').nextSibling.append(el('button',{textContent:'Seçili listenin adını kutudakiyle değiştir',onclick:()=>{
+ const a=$('yad').value.trim();if(!a||listeler.includes(a))return;
+ parcalar.filter(p=>p.liste===secili).forEach(p=>{p.liste=a;kaydet(p)});
+ listeler[listeler.indexOf(secili)]=a;secili=a;$('yad').value='';sakla();ciz()}}));
+
+// liste
+const eskiCiz=ciz;
+ciz=()=>{
+ parcalar.sort((a,b)=>duzen==='ad'?a.ad.localeCompare(b.ad,'tr'):duzen==='yeni'?b.id-a.id:duzen==='n'?no(a)-no(b):(b[duzen]||0)-(a[duzen]||0));
+ eskiCiz();
+ const s=parcalar.filter(p=>p.liste===secili),gor=s.filter(p=>(!fav||p.fav)&&p.ad.toLocaleLowerCase('tr').includes(ara));
+ [...$('ul').children].forEach((li,i)=>{
+  const p=s[i];li.hidden=!gor.includes(p);
+  li.querySelector('.parca').onclick=()=>{sira=gor;cal(p)};
+  if(p.fav)li.querySelector('b').textContent='★ '+p.ad;
+  li.append(el('button',{textContent:'Düzenle',onclick:()=>{acik=acik===p?null:p;ciz()}}));
+  if(acik!==p)return;
+  const d=el('div',{className:'panel'}),ad=el('input',{value:p.ad});
+  const b=(t,f)=>el('button',{textContent:t,onclick:()=>{f();ciz()}});
+  const tasi=y=>{const q=s[i+y];if(!q||duzen!=='n')return;const a=no(p),c=no(q);p.n=c;q.n=a;kaydet(p);kaydet(q)};
+  d.append(ad,b('Adı kaydet',()=>{p.ad=ad.value.trim()||p.ad;kaydet(p)}),b(p.fav?'Favoriden çıkar':'Favorilere ekle',()=>{p.fav=!p.fav;kaydet(p)}),
+   b('Yukarı taşı',()=>tasi(-1)),b('Aşağı taşı',()=>tasi(1)),
+   sec('Başka listeye taşı',[['','Listeye taşı…'],...listeler.filter(a=>a!==secili).map(a=>[a,a])],a=>{if(!a)return;p.liste=a;acik=null;kaydet(p);ciz()}));
+  li.append(d)});
+};
+
+// oynatma
+const yer=()=>{if(simdi&&v.currentTime>5){konum[simdi.id]=v.currentTime;koy('konum',konum)}};
+const eskiCal=cal;
+cal=p=>{if(!p)return;yer();p.say=(p.say||0)+1;p.son=Date.now();kaydet(p);eskiCal(p);
+ v.onloadedmetadata=()=>{const k=konum[p.id];if(k&&k<v.duration-5)v.currentTime=k};
+ if('mediaSession' in navigator){navigator.mediaSession.metadata=new MediaMetadata({title:p.ad,artist:'Tınla'});
+  navigator.mediaSession.setActionHandler('nexttrack',()=>atla(1));navigator.mediaSession.setActionHandler('previoustrack',()=>atla(-1))}};
+let sonKayit=0;
+v.addEventListener('timeupdate',()=>{if(Date.now()-sonKayit>5000){sonKayit=Date.now();yer()}});
+v.addEventListener('pause',yer);
+const tk=$('tek'),ad={liste:'Tekrar: liste',tek:'Tekrar: tek',yok:'Tekrar: kapalı'};
+tk.textContent=ad[tekrar];
+tk.onclick=()=>{tekrar={liste:'tek',tek:'yok',yok:'liste'}[tekrar];v.loop=tekrar==='tek';tk.textContent=ad[tekrar];tk.setAttribute('aria-pressed',v.loop)};
+v.onended=()=>{delete konum[simdi.id];koy('konum',konum);if(tekrar==='yok'&&!karisik&&sira.indexOf(simdi)===sira.length-1)return;atla(1)};
+
+// mini çalar
+const mini=$('mini'),[ms,mo,mi]=mini.children;
+let ust=true;
+const miniGoster=()=>{mini.hidden=ust||!simdi;if(simdi)ms.textContent=simdi.ad;mo.textContent=v.paused?'Oynat':'Duraklat'};
+new IntersectionObserver(e=>{ust=e[0].isIntersecting;miniGoster()}).observe(document.querySelector('.kasa'));
+v.addEventListener('play',miniGoster);v.addEventListener('pause',miniGoster);
+mo.onclick=()=>$('oynat').click();mi.onclick=()=>atla(1);
+ciz();
+</script>
+<style>
+.kapak{background-size:cover;background-position:center}
+body.t-yt .kasa{background:#000;border:0;border-radius:14px}body.t-yt h1{color:#fff}
+body.t-yt .ekran{border:0;color:#fff;font-family:system-ui,sans-serif}
+body.t-yt .tus button{background:#2b2b2b;color:#fff;border:0;border-radius:99px}
+body.t-yt input[type=range]{accent-color:#f00}
+body.t-yt .kapak{aspect-ratio:16/9;height:auto}
+body.t-plak{--bg:#2a1710;--ink:#fbe9c8;--soft:#caa979;--row:#43261a;--hi:#c2571a}
+body.t-plak .kasa{background:#6b3d22;border-color:#a06a3c;border-radius:24px}
+body.t-plak .kapak{width:3.6rem;height:3.6rem;border-radius:50%;border:4px solid #111}
+body.t-deniz{--bg:#03222e;--ink:#dcfbff;--soft:#86c5cf;--row:#0a3a4a;--hi:#00808a}
+body.t-deniz .kasa{background:linear-gradient(#0d6378,#06303f);border-color:#2bb7c4;border-radius:28px}
+body.t-gun{--bg:#2b1240;--ink:#ffeede;--soft:#e3b0c0;--row:#47205c;--hi:#c9366b}
+body.t-gun .kasa{background:linear-gradient(#ff8a4c,#a02d78);border-color:#ffc078;border-radius:18px}
+body.t-deniz .tus button,body.t-gun .tus button,body.t-plak .tus button{background:var(--ink);color:var(--bg);border:0;border-radius:99px}
+body.t-deniz .tus button[aria-pressed=true],body.t-gun .tus button[aria-pressed=true],body.t-plak .tus button[aria-pressed=true],body.t-yt .tus button[aria-pressed=true]{background:var(--hi);color:#fff}
+</style>
+<script>
+temaSec.length=0;
+[['winamp','Tema: Winamp tarzı'],['yt','Tema: YouTube tarzı'],['plak','Tema: Plakçı'],['deniz','Tema: Deniz altı'],['gun','Tema: Gün batımı'],['ozel','Tema: Benim temam']].forEach(([a,t])=>temaSec.add(new Option(t,a)));
+const temaKur=t=>{document.body.className='t-'+t;document.querySelector('.kasa').className='kasa';koy('tema',t)};
+temaSec.onchange=()=>temaKur(temaSec.value);
+temaSec.value=oku('tema','winamp')||'winamp';if(!temaSec.value)temaSec.value='winamp';temaKur(temaSec.value);
+
+const kucult=(kaynak,g,y)=>{const c=el('canvas',{width:480,height:270}),o=Math.max(480/g,270/y);c.getContext('2d').drawImage(kaynak,(480-g*o)/2,(270-y*o)/2,g*o,y*o);return c.toDataURL('image/jpeg',.75)};
+const denendi=new Set();
+function videoKare(p){
+ if(p.kapak!==undefined||denendi.has(p.id)||!p.dosya.type.startsWith('video'))return;
+ denendi.add(p.id);
+ const x=el('video',{muted:true,playsInline:true,preload:'auto'}),u=URL.createObjectURL(p.dosya);
+ x.onloadeddata=()=>{x.currentTime=Math.min(3,x.duration/3||0)};
+ x.onseeked=()=>{p.kapak=kucult(x,x.videoWidth,x.videoHeight);URL.revokeObjectURL(u);kaydet(p);ciz()};
+ x.src=u;x.load();
+}
+function resimSec(p,f){
+ const r=new Image(),u=URL.createObjectURL(f);
+ r.onload=()=>{p.kapak=kucult(r,r.width,r.height);URL.revokeObjectURL(u);kaydet(p);if(p===simdi)v.poster=p.kapak;ciz()};
+ r.onerror=()=>{$('not').textContent='Bu resim açılamadı. JPG veya PNG dene.'};
+ r.src=u;
+}
+const ciz2=ciz;
+ciz=()=>{
+ ciz2();
+ const s=parcalar.filter(p=>p.liste===secili);
+ [...$('ul').children].forEach((li,i)=>{
+  const p=s[i],k=li.querySelector('.kapak'),d=li.querySelector('.panel');
+  if(p.kapak){k.style.backgroundImage=`url(${p.kapak})`;k.textContent=''}else videoKare(p);
+  if(!d)return;
+  const l=el('label',{textContent:'Kapak resmi seç '});
+  l.append(el('input',{type:'file',accept:'image/*',onchange:e=>{if(e.target.files[0])resimSec(p,e.target.files[0])}}));
+  d.append(l,el('button',{textContent:'Kapağı kaldır',onclick:()=>{p.kapak='';kaydet(p);if(p===simdi)v.removeAttribute('poster');ciz()}}));
+ });
+};
+const cal2=cal;
+cal=p=>{if(!p)return;if(p.kapak)v.poster=p.kapak;else v.removeAttribute('poster');cal2(p);
+ if(p.kapak&&'mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:p.ad,artist:'Tınla',artwork:[{src:p.kapak,sizes:'480x270',type:'image/jpeg'}]})};
+ciz();
+</script>
+<style>
+body.t-ozel{min-height:100vh}
+body.t-ozel .kasa{background:var(--kasa);border-color:var(--kasa);border-radius:18px}
+body.t-ozel h1{color:var(--kyazi)}
+body.t-ozel .tus button{background:var(--hi);color:var(--hyazi);border:0;border-radius:var(--sekil)}
+body.t-ozel .tus button[aria-pressed=true]{outline:3px solid var(--kyazi)}
+body.t-ozel input[type=range]{accent-color:var(--hi)}
+body.t-ozel .ekle{color:var(--hyazi);border-radius:var(--sekil)}
+body.t-ozel main>p{background:var(--bg);border-radius:8px;padding:.3rem .5rem}
+body.k-kare .kapak{width:3.6rem;height:3.6rem;aspect-ratio:1}
+body.k-daire .kapak{width:3.6rem;height:3.6rem;aspect-ratio:1;border-radius:50%}
+#ozel{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;background:var(--row);padding:.75rem;border-radius:12px;margin:.5rem 0}
+#ozel[hidden]{display:none}
+#ozel label{display:flex;justify-content:space-between;align-items:center;gap:.4rem}
+#ozel select,#ozel input:not([type=color]),#ozel button{min-width:0;width:100%;font:inherit;padding:.4rem;border-radius:8px;border:1px solid var(--soft);background:var(--bg);color:var(--ink)}
+#ozel .genis{grid-column:1/-1;margin:0}
+</style>
+<script>
+const VARSAYILAN={bg:'#101022',ink:'#ffffff',row:'#22223f',kasa:'#2c2e55',hi:'#7a3cff',sekil:'99px',kapak:'genis',resim:''};
+let taslak={...VARSAYILAN,...oku('taslak',{})},kayitli=oku('temalar',{});
+const parlak=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(c=>c<=.03928?c/12.92:((c+.055)/1.055)**2.4).reduce((t,c,i)=>t+c*[.2126,.7152,.0722][i],0);
+const oran=(a,b)=>{const[x,y]=[parlak(a),parlak(b)].sort((m,n)=>n-m);return(x+.05)/(y+.05)};
+const ustYazi=h=>oran(h,'#ffffff')>oran(h,'#000000')?'#ffffff':'#000000';
+const panel=el('div',{id:'ozel',hidden:true}),uyari=el('p',{className:'genis'});
+function uygula(){
+ const b=document.body,acikMi=temaSec.value==='ozel';
+ panel.hidden=!acikMi;b.removeAttribute('style');b.classList.remove('k-kare','k-daire','k-genis');
+ if(!acikMi)return;
+ const t=taslak;
+ ['bg','ink','row','kasa','hi','sekil'].forEach(k=>b.style.setProperty('--'+k,t[k]));
+ b.style.setProperty('--soft',t.ink);b.style.setProperty('--hyazi',ustYazi(t.hi));b.style.setProperty('--kyazi',ustYazi(t.kasa));
+ if(t.resim)b.style.background=`url(${t.resim}) center/cover fixed`;
+ b.classList.add('k-'+t.kapak);
+ uyari.textContent=Math.min(oran(t.ink,t.bg),oran(t.ink,t.row))<4.5?'Yazı rengi zor okunuyor. Daha zıt bir renk dene.':'';
+}
+function degis(k,d){taslak[k]=d;koy('taslak',taslak);uygula()}
+const alanlar={};
+[['bg','Arka plan'],['ink','Yazı'],['row','Liste satırı'],['kasa','Çalar kasası'],['hi','Düğme ve vurgu']].forEach(([k,ad])=>{
+ const l=el('label',{textContent:ad});alanlar[k]=el('input',{type:'color',oninput:e=>degis(k,e.target.value)});l.append(alanlar[k]);panel.append(l)});
+alanlar.sekil=sec('Düğme şekli',[['99px','Hap düğme'],['12px','Yuvarlak köşe'],['2px','Köşeli düğme']],d=>degis('sekil',d));
+alanlar.kapak=sec('Kapak şekli',[['genis','Geniş kapak'],['kare','Kare kapak'],['daire','Plak kapak']],d=>degis('kapak',d));
+const doldur=()=>{for(const k in alanlar)alanlar[k].value=taslak[k]};
+const resimL=el('label',{className:'genis',textContent:'Arka plan resmi '});
+resimL.append(el('input',{type:'file',accept:'image/*',onchange:e=>{const f=e.target.files[0];if(!f)return;const r=new Image(),u=URL.createObjectURL(f);
+ r.onload=()=>{const o=Math.min(1,960/Math.max(r.width,r.height)),c=el('canvas',{width:r.width*o,height:r.height*o});c.getContext('2d').drawImage(r,0,0,c.width,c.height);URL.revokeObjectURL(u);degis('resim',c.toDataURL('image/jpeg',.7))};
+ r.onerror=()=>{uyari.textContent='Bu resim açılamadı. JPG veya PNG dene.'};r.src=u;e.target.value=''}}));
+const adKutu=el('input',{placeholder:'Tema adı, örneğin Gece modum',maxLength:30,className:'genis'});
+const secim=sec('Kayıtlı temalar',[],a=>{if(kayitli[a]){taslak={...kayitli[a]};adKutu.value=a;koy('taslak',taslak);doldur();uygula()}});
+secim.className='genis';
+const listeYap=()=>{secim.length=0;secim.add(new Option('Kayıtlı temalarım',''));Object.keys(kayitli).forEach(a=>secim.add(new Option(a,a)))};
+const temaYaz=()=>{try{localStorage.setItem('temalar',JSON.stringify(kayitli));return true}catch(e){uyari.textContent='Tema kaydedilemedi: yer kalmadı. Arka plan resmini kaldırmayı dene.';return false}};
+const btn=(t,f,c='')=>el('button',{type:'button',textContent:t,onclick:f,className:c});
+panel.append(alanlar.sekil,alanlar.kapak,resimL,btn('Resmi kaldır',()=>degis('resim','')),btn('Varsayılana dön',()=>{taslak={...VARSAYILAN};koy('taslak',taslak);doldur();uygula()}),adKutu,
+ btn('Temayı kaydet',()=>{const a=adKutu.value.trim();if(!a){uyari.textContent='Önce temana bir ad ver.';return}kayitli[a]={...taslak};if(temaYaz()){listeYap();secim.value=a;uyari.textContent=a+' kaydedildi.'}},'genis'),
+ secim,btn('Seçili temayı sil',()=>{if(!secim.value)return;delete kayitli[secim.value];temaYaz();listeYap()},'genis'),uyari);
+temaSec.closest('.ayar').after(panel);
+temaSec.onchange=()=>{temaKur(temaSec.value);uygula()};
+listeYap();doldur();uygula();
+</script>
+<script>
+// sıradaki kuyruğu
+let kuyruk=[];
+const atla2=atla;
+atla=y=>{if(y>0)while(kuyruk.length){const p=kuyruk.shift();if(parcalar.includes(p))return cal(p)}atla2(y)};
+const ciz3=ciz;
+ciz=()=>{ciz3();const s=parcalar.filter(p=>p.liste===secili);
+ [...$('ul').children].forEach((li,i)=>{const d=li.querySelector('.panel');if(d)d.append(el('button',{textContent:'Sıradakine ekle',onclick:()=>{kuyruk.push(s[i]);$('not').textContent='Sıraya eklendi: '+s[i].ad}}))})};
+
+// altyazı
+const alt=el('label',{className:'ekle',textContent:'Videoya altyazı ekle (SRT)'}),altSec=el('input',{type:'file',accept:'.srt,.vtt'});
+altSec.style.cssText='position:absolute;opacity:0;width:1px;height:1px';alt.append(altSec);oyn.after(alt);
+const altSil=()=>v.querySelectorAll('track').forEach(t=>{t.track.mode='disabled';URL.revokeObjectURL(t.src);t.remove()});
+altSec.onchange=async()=>{const f=altSec.files[0];if(!f)return;
+ const tampon=await f.arrayBuffer();let m;
+ try{m=new TextDecoder('utf-8',{fatal:true}).decode(tampon)}catch(e){m=new TextDecoder('windows-1254').decode(tampon)}
+ m=m.replace(/^\uFEFF/,'').replace(/(\d\d:\d\d:\d\d),(\d{3})/g,'$1.$2');if(!m.startsWith('WEBVTT'))m='WEBVTT\n\n'+m;
+ altSil();const t=el('track',{kind:'subtitles',label:'Altyazı',src:URL.createObjectURL(new Blob([m],{type:'text/vtt'}))});v.append(t);t.track.mode='showing';altSec.value=''};
+const cal3=cal;cal=p=>{if(!p)return;altSil();cal3(p)};
+
+// çift dokunma
+let sonDokunma=0;
+v.addEventListener('click',e=>{const t=Date.now();if(t-sonDokunma<300){const r=v.getBoundingClientRect();v.currentTime=Math.max(0,v.currentTime+(e.clientX<r.left+r.width/2?-10:10));sonDokunma=0}else sonDokunma=t});
+v.style.touchAction='manipulation';
+
+// yedekleme
+const yk=el('details'),kutu=el('textarea',{rows:4,placeholder:'Yedek metni'}),bilgi=el('p');
+kutu.style.cssText='width:100%;font:12px monospace';
+yk.append(el('summary',{textContent:'Yedekle ve geri yükle'}),
+ el('button',{textContent:'Yedek oluştur',onclick:()=>{kutu.value=JSON.stringify({listeler,temalar:kayitli,taslak,parcalar:parcalar.map(p=>({dosya:p.dosya.name,ad:p.ad,liste:p.liste,fav:!!p.fav}))});kutu.select();bilgi.textContent='Metnin tamamını kopyalayıp notlarına kaydet.'}}),
+ el('button',{textContent:'Yedeği geri yükle',onclick:()=>{try{const y=JSON.parse(kutu.value);if(!Array.isArray(y.listeler))throw 0;
+  listeler=[...new Set([...listeler,...y.listeler])];sakla();Object.assign(kayitli,y.temalar);temaYaz();listeYap();if(y.taslak){taslak=y.taslak;koy('taslak',taslak);doldur();uygula()}
+  (y.parcalar||[]).forEach(k=>{const p=parcalar.find(q=>q.dosya.name===k.dosya);if(p){p.ad=k.ad;p.liste=k.liste;p.fav=k.fav;kaydet(p)}});
+  ciz();bilgi.textContent='Geri yüklendi. Şarkı dosyaları yedekte yoktur, gerekirse tekrar ekle.'}catch(e){bilgi.textContent='Bu metin geçerli bir yedek değil.'}}}),kutu,bilgi);
+$('sil').before(yk);
+ciz();
+</script>
+</body>
+</html>
